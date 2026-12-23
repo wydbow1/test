@@ -1,6 +1,6 @@
 // Run: node score.test.js
 const assert = require('node:assert');
-const { scoreCoin, crashPct, top10Pct, linkedPct } = require('./score.js');
+const { scoreCoin, crashPct, top10Pct, linkedPct, buyTokens, sellValue, breakEvenPct } = require('./score.js');
 
 const now = Date.parse('2026-12-23T21:36:00Z');
 const coin = ({ mc, liq, hours, top10, transactions, price_change_percentage, ...report }) => [
@@ -56,5 +56,13 @@ assert.equal(verdict({ ...solid, topHolders: [] }), 'Not enough data');
 
 // The trading pool's own wallet is not a holder.
 assert.equal(top10Pct({ topHolders: [{ address: 'p', owner: 'amm', pct: 60 }, { address: 'q', owner: 'w', pct: 4 }], knownAccounts: { amm: { type: 'AMM' } } }), 4);
+
+// Practice trades: fees always cost something, break-even is where they stop, an empty pool pays nothing.
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} is not ${b}`);
+near(sellValue(buyTokens(10, 2), 2), 9.61);
+near(sellValue(buyTokens(10, 2), 2 * (1 + breakEvenPct(10) / 100)), 10);
+assert.ok(sellValue(buyTokens(10, 2, 2000), 2, 2000) < sellValue(buyTokens(10, 2), 2), 'small pools cost more');
+assert.equal(sellValue(1e6, 5, 0), 0);
+assert.match(scoreCoin(...coin({ ...solid, liq: 0 })).checks[0].text, /emptied/);
 
 console.log('ok');

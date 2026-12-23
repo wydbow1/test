@@ -36,6 +36,12 @@ ul{list-style:none;margin:0;padding:0 0 12px}
 li{display:grid;grid-template-columns:5.2em minmax(0,1fr);padding:5px 0}
 a{color:inherit}
 details p{margin:0 0 18px;font-size:15px}
+details button{margin-bottom:18px}
+#practice{margin-top:44px}
+#amount{flex:none;width:7em;border:1px solid var(--line)}
+.trade{display:grid;grid-template-columns:minmax(0,1fr) auto 5.6em;gap:2px 14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.trade button{padding:0 10px}
+.up{color:var(--ok)}.down{color:var(--Avoid)}
 </style>
 </head>
 <body>
@@ -56,12 +62,20 @@ details p{margin:0 0 18px;font-size:15px}
     <p class="soft" id="status" role="status"></p>
     <div id="list"></div>
   </section>
-  <p class="soft" style="margin-top:28px;font-size:15px">“No red flags” only means these checks found nothing. Coins that pass can still go to zero in a minute, and a limit sell may not fill when they do. On older coins, exchange wallets can be counted as big holders. Market data from GeckoTerminal, safety data from RugCheck. Not financial advice.</p>
+  <section id="practice">
+    <div class="bar"><h2>Practice trades</h2><button id="reset" type="button">Start over</button></div>
+    <p class="soft">Fake money, live prices, real fees. Open a coin above and tap Practice buy. Saved on this device only.</p>
+    <p class="bar" style="justify-content:start;margin-block:14px"><label for="amount" style="flex:none">Dollars per trade</label><input id="amount" type="number" inputmode="decimal" min="1" value="10"><span class="soft" id="even"></span></p>
+    <p id="total" role="status" style="font-weight:650"></p>
+    <div id="trades"></div>
+  </section>
+  <p class="soft" style="margin-top:28px;font-size:15px">“No red flags” only means these checks found nothing. Coins that pass can still go to zero in a minute, and a limit sell may not fill when they do. On older coins, exchange wallets can be counted as big holders. Market data from GeckoTerminal and DexScreener, safety data from RugCheck. Not financial advice.</p>
 </main>
 <script src="score.js"></script>
 <script>
 const MARKET = 'https://api.geckoterminal.com/api/v2/networks/solana';
 const SAFETY = 'https://api.rugcheck.xyz/v1/tokens';
+const PRICES = 'https://api.dexscreener.com/tokens/v1/solana';
 const LABEL = { red: 'Danger', warn: 'Caution', ok: 'Fine', unknown: 'Unknown' };
 const RANK = ['No red flags', 'Risky', 'Not enough data', 'Avoid'];
 const $ = id => document.getElementById(id);
@@ -79,17 +93,32 @@ async function get(url) {
 
 const mintOf = pool => pool.relationships.base_token.data.id.replace('solana_', '');
 
+async function livePairs(mints) {
+  const pairs = [];
+  for (let i = 0; i < mints.length; i += 30) pairs.push(...await get(`${PRICES}/${mints.slice(i, i + 30)}`));
+  return pairs;
+}
+
+// GeckoTerminal can be a minute behind, long enough for a pool to be emptied.
+function freshen(pool, pairs) {
+  const live = pairs.find(p => p.pairAddress === pool.attributes.address);
+  if (!live) return pool;
+  const { reserve_in_usd, market_cap_usd } = pool.attributes;
+  return { ...pool, attributes: { ...pool.attributes, reserve_in_usd: live.liquidity?.usd ?? reserve_in_usd, market_cap_usd: live.marketCap ?? market_cap_usd } };
+}
+
 async function check(pool) {
   const mint = mintOf(pool);
   const report = await get(`${SAFETY}/${mint}/report`).catch(() => null);
-  return { mint, name: pool.attributes.name.split(' / ')[0], ...scoreCoin(pool.attributes, report) };
+  return { mint, pool: pool.attributes.address, name: pool.attributes.name.split(' / ')[0], ...scoreCoin(pool.attributes, report) };
 }
 
-const card = (c, open) => `<details ${open ? 'open' : ''} data-mint="${esc(c.mint)}">
+const card = (c, open) => `<details ${open ? 'open' : ''} data-mint="${esc(c.mint)}" data-pool="${esc(c.pool)}" data-name="${esc(c.name)}">
   <summary><span class="name">${esc(c.name)}</span><span class="verdict ${c.verdict.split(' ')[0]}">${c.verdict}</span>
     <span class="facts">${[c.marketCap && `Market cap ${usd(c.marketCap)}`, c.liquidity != null && `pool ${usd(c.liquidity)}`, c.age != null && `${ageText(c.age)} old`].filter(Boolean).join(', ')}</span></summary>
   <ul>${c.checks.map(k => `<li class="${k.level}"><b>${LABEL[k.level]}</b><span>${esc(k.text)}</span></li>`).join('')}</ul>
   <p><a href="https://gmgn.ai/sol/token/${esc(c.mint)}" target="_blank" rel="noopener">Open on GMGN</a> to check bundlers and total fees, which this page cannot see. <a href="https://x.com/search?q=${esc(c.mint)}&f=live" target="_blank" rel="noopener">Search X</a> to see who is posting it. Many accounts pushing it at once is often paid.</p>
+  <button type="button" data-buy>Practice buy</button>
 </details>`;
 
 $('form').onsubmit = async e => {
@@ -103,7 +132,7 @@ $('form').onsubmit = async e => {
     const { data } = await get(`${MARKET}/tokens/${mint}/pools`);
     const pool = data.filter(p => mintOf(p) === mint).sort((a, b) => b.attributes.reserve_in_usd - a.attributes.reserve_in_usd)[0];
     if (!pool) throw Error('No trading pool found for that address.');
-    $('result').innerHTML = card(await check(pool), true);
+    $('result').innerHTML = card(await check(freshen(pool, await livePairs([mint]).catch(() => []))), true);
   } catch (err) {
     $('result').textContent = `Could not check that coin. ${err.message}`;
   }
@@ -122,18 +151,20 @@ async function loadList() {
     const url = `${MARKET}/trending_pools?duration=5m`;
     const pages = [await get(url)];
     for (const n of [2, 3]) pages.push(await get(`${url}&page=${n}`).catch(() => ({ data: [] }))); // a short list beats none
-    const pools = [...new Map(pages.flatMap(p => p.data).filter(isLowCap).map(p => [mintOf(p), p])).values()];
+    const found = [...new Map(pages.flatMap(p => p.data).filter(isLowCap).map(p => [mintOf(p), p])).values()];
+    const pairs = found.length ? await livePairs(found.map(mintOf)).catch(() => []) : [];
+    const pools = found.map(p => freshen(p, pairs)).filter(isLowCap);
     if (!pools.length) throw Error('Nothing under $20K is trading much right now. Try again in a few minutes.');
     const coins = [];
     while (coins.length < pools.length) { // four at a time, to stay under RugCheck's rate limit
       coins.push(...await Promise.all(pools.slice(coins.length, coins.length + 4).map(check)));
-      coins.sort((a, b) => RANK.indexOf(a.verdict) - RANK.indexOf(b.verdict) || a.reds - b.reds || a.warns - b.warns);
-      const open = [...$('list').querySelectorAll('[open]')].map(d => d.dataset.mint);
-      $('list').innerHTML = coins.map(c => card(c, open.includes(c.mint))).join('');
       $('status').textContent = `Checked ${coins.length} of ${pools.length}`;
     }
+    coins.sort((a, b) => RANK.indexOf(a.verdict) - RANK.indexOf(b.verdict) || a.reds - b.reds || a.warns - b.warns);
+    const open = [...$('list').querySelectorAll('[open]')].map(d => d.dataset.mint);
+    $('list').innerHTML = coins.map(c => card(c, open.includes(c.mint))).join('');
     const clean = coins.filter(c => ['No red flags', 'Risky'].includes(c.verdict)).length;
-    $('status').textContent = `${clean} of ${coins.length} had no dangers at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Tap a coin to see why.`;
+    $('status').textContent = `${clean} of ${coins.length} had no dangers at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Tap a coin to see why. Updates every minute while no coin is open.`;
   } catch (err) {
     $('status').textContent = `Could not load new coins. ${err.message}`;
   }
@@ -141,6 +172,79 @@ async function loadList() {
 }
 $('refresh').onclick = loadList;
 loadList();
+setInterval(() => {
+  if (!document.hidden && !$('refresh').disabled && !$('list').querySelector('[open]')) loadList();
+}, 6e4);
+
+// Practice trades: { mint, pool, name, dollars, tokens, value, sold }
+let trades = JSON.parse(localStorage.getItem('practice') || '[]');
+const amount = () => Math.max(1, Number($('amount').value) || 10);
+const gain = n => `<span class="${n < 0 ? 'down' : 'up'}">${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}</span>`;
+
+// A coin that graduates from pump.fun carries on in a new PumpSwap pool.
+function pairFor({ mint, pool }, pairs) {
+  const own = pairs.find(p => p.pairAddress === pool);
+  return (own?.dexId === 'pumpfun' && pairs.find(p => p.baseToken.address === mint && p.dexId === 'pumpswap' && p.liquidity?.usd > 0)) || own;
+}
+
+function showTrades() {
+  localStorage.setItem('practice', JSON.stringify(trades));
+  const sold = trades.filter(t => t.sold);
+  const won = sold.filter(t => t.value > t.dollars).length;
+  $('total').innerHTML = sold.length ? `${sold.length} sold, ${won} made money. Total ${gain(sold.reduce((sum, t) => sum + t.value - t.dollars, 0))} after fees.` : '';
+  $('trades').innerHTML = trades.map((t, i) => `<div class="trade"><span class="name">${esc(t.name)}</span>${gain(t.value - t.dollars)}
+    ${t.sold ? '<span class="soft">Sold</span>' : `<button type="button" data-sell="${i}">Sell</button>`}
+    <span class="facts">$${t.dollars.toFixed(2)} in, ${t.sold ? 'got' : 'would get'} $${t.value.toFixed(2)} back${t.value ? '' : '. Pool emptied or worthless'}</span></div>`).join('');
+}
+
+async function updateTrades() {
+  const open = trades.filter(t => !t.sold);
+  if (!open.length) return [];
+  const pairs = await livePairs([...new Set(open.map(t => t.mint))]);
+  for (const t of open) {
+    const pair = pairFor(t, pairs);
+    if (pair && !t.sold) t.value = sellValue(t.tokens, Number(pair.priceUsd), pair.liquidity?.usd);
+  }
+  showTrades();
+  return pairs;
+}
+setInterval(() => document.hidden || updateTrades().catch(() => {}), 2e4); // the next tick tries again
+
+document.addEventListener('click', async ({ target }) => {
+  if (!target.matches('[data-buy], [data-sell]')) return;
+  const buying = target.matches('[data-buy]');
+  target.disabled = true;
+  try {
+    if (buying) {
+      const { mint, pool, name } = target.closest('details').dataset;
+      const pair = pairFor({ mint, pool }, await livePairs([mint]));
+      if (!pair || pair.liquidity?.usd < 1) throw Error('There is no live price for it.');
+      const dollars = amount(), price = Number(pair.priceUsd), liquidity = pair.liquidity?.usd;
+      const tokens = buyTokens(dollars, price, liquidity);
+      trades.unshift({ mint, pool: pair.pairAddress, name, dollars, tokens, value: sellValue(tokens, price, liquidity), sold: false });
+      target.textContent = 'Bought. See Practice trades below';
+      showTrades();
+    } else {
+      const trade = trades[target.dataset.sell];
+      if (!pairFor(trade, await updateTrades())) throw Error('There is no live price for it.');
+      trade.sold = true;
+      showTrades();
+    }
+  } catch (err) {
+    target.textContent = `${buying ? 'Practice buy' : 'Sell'} failed. ${err.message}`;
+  }
+  target.disabled = false;
+});
+
+$('reset').onclick = () => {
+  if (!trades.length || !confirm('Delete all practice trades?')) return;
+  trades = [];
+  showTrades();
+};
+$('amount').oninput = () => ($('even').textContent = `Needs to rise ${breakEvenPct(amount()).toFixed(1)}% to break even.`);
+$('amount').oninput();
+showTrades();
+updateTrades().catch(() => {});
 </script>
 </body>
 </html>

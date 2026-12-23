@@ -50,6 +50,7 @@ function scoreCoin(pool, report, now = Date.now()) {
   else add('ok', `Has been trading for ${ageText(age)}.`);
 
   if (liquidity == null) add('unknown', 'Could not read how much money is in the pool.');
+  else if (liquidity < 1) add('red', 'The pool has been emptied. Nobody can sell.');
   else if (liquidity < 2e3) add('red', `Barely any money in the pool (${usd(liquidity)}).`);
   else if (liquidity < 5e4) add('warn', `Thin pool (${usd(liquidity)}). A few sellers can sink the price.`);
   else add('ok', `${usd(liquidity)} in the pool.`);
@@ -112,4 +113,25 @@ function scoreCoin(pool, report, now = Date.now()) {
   return { verdict, checks, reds: count('red'), warns: count('warn'), liquidity, marketCap, age, top10, crash };
 }
 
-if (typeof module !== 'undefined') module.exports = { scoreCoin, crashPct, top10Pct, linkedPct };
+// Practice-trade costs per buy or sell: GMGN's 1.25% plus about 0.00116 SOL of tip and gas.
+// shortcut: assumes SOL near $59, update TIP if SOL moves a lot
+const TAX = 0.0125;
+const TIP = 0.07;
+const half = liquidity => (liquidity == null ? Infinity : liquidity / 2); // unknown pool size: ignore price impact
+
+function buyTokens(dollars, price, liquidity) {
+  const spent = (dollars - TIP) * (1 - TAX);
+  return spent / price / (1 + spent / half(liquidity));
+}
+
+// What a sale would really pay. An emptied pool pays nothing, whatever the last price says.
+function sellValue(tokens, price, liquidity) {
+  if (!half(liquidity)) return 0;
+  const worth = tokens * price;
+  return Math.max(0, (worth / (1 + worth / half(liquidity))) * (1 - TAX) - TIP);
+}
+
+// Rise needed before a trade of this size makes any money.
+const breakEvenPct = dollars => 100 * ((dollars + TIP) / ((dollars - TIP) * (1 - TAX) ** 2) - 1);
+
+if (typeof module !== 'undefined') module.exports = { scoreCoin, crashPct, top10Pct, linkedPct, buyTokens, sellValue, breakEvenPct };
