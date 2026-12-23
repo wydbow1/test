@@ -123,6 +123,7 @@ async function loadList() {
     const pages = [await get(url)];
     for (const n of [2, 3]) pages.push(await get(`${url}&page=${n}`).catch(() => ({ data: [] }))); // a short list beats none
     const pools = [...new Map(pages.flatMap(p => p.data).filter(isLowCap).map(p => [mintOf(p), p])).values()];
+    if (!pools.length) throw Error('Nothing under $20K is trading much right now. Try again in a few minutes.');
     const coins = [];
     while (coins.length < pools.length) { // four at a time, to stay under RugCheck's rate limit
       coins.push(...await Promise.all(pools.slice(coins.length, coins.length + 4).map(check)));
