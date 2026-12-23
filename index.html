@@ -52,7 +52,7 @@ details p{margin:0 0 18px;font-size:15px}
   <section id="result" aria-live="polite"></section>
   <section>
     <div class="bar"><h2>New low caps, fewest dangers first</h2><button id="refresh" type="button">Refresh</button></div>
-    <p class="soft">Under $300K market cap, under a day old, and trading right now. On coins this new, Risky is about as good as it gets.</p>
+    <p class="soft">Under $20K market cap, under a day old, and trading right now. On coins this new, Risky is about as good as it gets.</p>
     <p class="soft" id="status" role="status"></p>
     <div id="list"></div>
   </section>
@@ -89,7 +89,7 @@ const card = (c, open) => `<details ${open ? 'open' : ''} data-mint="${esc(c.min
   <summary><span class="name">${esc(c.name)}</span><span class="verdict ${c.verdict.split(' ')[0]}">${c.verdict}</span>
     <span class="facts">${[c.marketCap && `Market cap ${usd(c.marketCap)}`, c.liquidity != null && `pool ${usd(c.liquidity)}`, c.age != null && `${ageText(c.age)} old`].filter(Boolean).join(', ')}</span></summary>
   <ul>${c.checks.map(k => `<li class="${k.level}"><b>${LABEL[k.level]}</b><span>${esc(k.text)}</span></li>`).join('')}</ul>
-  <p><a href="https://gmgn.ai/sol/token/${esc(c.mint)}" target="_blank" rel="noopener">Open on GMGN</a> to check bundlers and total fees, which this page cannot see.</p>
+  <p><a href="https://gmgn.ai/sol/token/${esc(c.mint)}" target="_blank" rel="noopener">Open on GMGN</a> to check bundlers and total fees, which this page cannot see. <a href="https://x.com/search?q=${esc(c.mint)}&f=live" target="_blank" rel="noopener">Search X</a> to see who is posting it. Many accounts pushing it at once is often paid.</p>
 </details>`;
 
 $('form').onsubmit = async e => {
@@ -112,7 +112,7 @@ $('form').onsubmit = async e => {
 
 const isLowCap = ({ attributes: a }) => {
   const cap = Number(a.market_cap_usd || a.fdv_usd);
-  return cap > 0 && cap < 3e5 && Date.now() - Date.parse(a.pool_created_at) < 864e5;
+  return cap > 0 && cap <= 2e4 && Date.now() - Date.parse(a.pool_created_at) < 864e5;
 };
 
 async function loadList() {
@@ -120,7 +120,8 @@ async function loadList() {
   $('status').textContent = 'Finding new coins…';
   try {
     const url = `${MARKET}/trending_pools?duration=5m`;
-    const pages = [await get(url), await get(`${url}&page=2`).catch(() => ({ data: [] }))]; // half a list beats none
+    const pages = [await get(url)];
+    for (const n of [2, 3]) pages.push(await get(`${url}&page=${n}`).catch(() => ({ data: [] }))); // a short list beats none
     const pools = [...new Map(pages.flatMap(p => p.data).filter(isLowCap).map(p => [mintOf(p), p])).values()];
     const coins = [];
     while (coins.length < pools.length) { // four at a time, to stay under RugCheck's rate limit
