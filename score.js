@@ -3,7 +3,7 @@
 
 const num = v => (v == null || v === '' || isNaN(v) ? null : Number(v));
 const usd = n => '$' + Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-const ageText = h => (h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`);
+const ageText = h => (h < 2 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`);
 
 // How far the price falls if wallets holding heldPct of supply sell into the pool at once.
 // shortcut: assumes one 50/50 constant-product pool, revisit if coins with concentrated liquidity matter
@@ -45,12 +45,12 @@ function scoreCoin(pool, report, now = Date.now()) {
   const young = !(age >= 24);
 
   if (age == null) add('unknown', 'Could not read how old it is.');
-  else if (age < 1) add('red', `Only ${ageText(age)} old. Too new for any check to mean much.`);
+  else if (age < 1) add('warn', `Only ${ageText(age)} old. These checks can miss things on a coin this new.`);
   else if (age < 24) add('warn', `Only ${ageText(age)} old.`);
   else add('ok', `Has been trading for ${ageText(age)}.`);
 
   if (liquidity == null) add('unknown', 'Could not read how much money is in the pool.');
-  else if (liquidity < 1e4) add('red', `Only ${usd(liquidity)} in the pool. You may not be able to sell.`);
+  else if (liquidity < 2e3) add('red', `Barely any money in the pool (${usd(liquidity)}).`);
   else if (liquidity < 5e4) add('warn', `Thin pool (${usd(liquidity)}). A few sellers can sink the price.`);
   else add('ok', `${usd(liquidity)} in the pool.`);
 
@@ -65,9 +65,11 @@ function scoreCoin(pool, report, now = Date.now()) {
   if (hour) {
     const trades = hour.buys + hour.sells;
     const wallets = hour.buyers + hour.sellers;
-    if (hour.buys >= 20 && !hour.sells) add('red', 'People are buying but nobody has sold in the last hour. Selling may be blocked.');
+    if (hour.buyers >= 20 && hour.buyers > 5 * hour.sellers) add('red', `${hour.buyers} wallets bought in the last hour but only ${hour.sellers} sold. That often means bots faking demand, or blocked selling.`);
     else if (wallets && trades / wallets > 5) add('warn', `Each wallet traded about ${Math.round(trades / wallets)} times in the last hour. That looks like bots.`);
   }
+  const worst = Math.min(...Object.values(pool.price_change_percentage || {}).map(Number));
+  if (worst <= -80) add('red', `Has already crashed ${Math.round(-worst)}%.`);
   const jump = num(pool.price_change_percentage?.h1);
   if (jump > 100) add('warn', `Already up ${Math.round(jump)}% in the last hour. You would be buying after the jump.`);
 

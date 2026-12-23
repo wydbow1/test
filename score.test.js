@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const { scoreCoin, crashPct, top10Pct, linkedPct } = require('./score.js');
 
 const now = Date.parse('2026-12-23T21:36:00Z');
-const coin = ({ mc, liq, hours, top10, ...report }) => [
-  { address: 'pool', reserve_in_usd: String(liq), fdv_usd: String(mc), market_cap_usd: null, pool_created_at: new Date(now - hours * 36e5).toISOString() },
+const coin = ({ mc, liq, hours, top10, transactions, price_change_percentage, ...report }) => [
+  { address: 'pool', reserve_in_usd: String(liq), fdv_usd: String(mc), market_cap_usd: null, transactions, price_change_percentage, pool_created_at: new Date(now - hours * 36e5).toISOString() },
   {
     token: { mintAuthority: null, freezeAuthority: null, supply: 1000 },
     topHolders: [{ address: 'a', owner: 'b', pct: top10 }],
@@ -20,7 +20,7 @@ const verdict = c => scoreCoin(...coin(c)).verdict;
 const read = { mc: 118550, liq: 21170, hours: 41 / 60, top10: 19.52 };
 assert.equal(Math.round(crashPct(read.liq, read.mc, read.top10)), 90);
 assert.equal(verdict(read), 'Avoid');
-assert.equal(verdict({ ...read, hours: 3 }), 'Avoid', 'the crash test alone catches it, not just its age');
+assert.ok(scoreCoin(...coin(read)).checks.some(c => c.level === 'red' && c.text.includes('90%')), 'caught by the crash test');
 
 const solid = { mc: 5e6, liq: 2e6, hours: 2000, top10: 12 };
 assert.equal(verdict(solid), 'No red flags');
@@ -28,6 +28,15 @@ assert.equal(verdict({ ...solid, token: { mintAuthority: 'x', supply: 1000 } }),
 assert.equal(verdict({ ...solid, rugged: true }), 'Avoid');
 assert.equal(verdict({ ...solid, risks: [{ name: 'Creator history of rugged tokens', level: 'danger' }] }), 'Avoid');
 assert.equal(verdict({ ...solid, hours: 5, top10: 22 }), 'Risky');
+
+// Being new and small is a caution, not a danger. Fake demand and a finished crash are dangers.
+const fresh = { mc: 2e4, liq: 9e3, hours: 0.5, top10: 12 };
+const hour = (buyers, sellers) => ({ transactions: { h1: { buys: buyers * 2, sells: sellers * 2, buyers, sellers } } });
+assert.equal(verdict({ ...fresh, ...hour(700, 500) }), 'Risky');
+assert.equal(verdict({ ...fresh, ...hour(1981, 119) }), 'Avoid');
+assert.equal(verdict({ ...fresh, ...hour(30, 0) }), 'Avoid');
+assert.equal(verdict({ ...fresh, price_change_percentage: { m5: '-95.2', h1: '10' } }), 'Avoid');
+assert.equal(verdict({ ...fresh, liq: 1300 }), 'Avoid');
 
 // Linked wallets, as RugCheck reports them.
 const linked = held => ({ graphInsidersDetected: 9, insiderNetworks: [{ currentHolding: held }] });

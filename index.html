@@ -51,7 +51,8 @@ details p{margin:0 0 18px;font-size:15px}
 <main>
   <section id="result" aria-live="polite"></section>
   <section>
-    <div class="bar"><h2>Trending now, fewest red flags first</h2><button id="refresh" type="button">Refresh</button></div>
+    <div class="bar"><h2>New low caps, fewest dangers first</h2><button id="refresh" type="button">Refresh</button></div>
+    <p class="soft">Under $300K market cap, under a day old, and trading right now. On coins this new, Risky is about as good as it gets.</p>
     <p class="soft" id="status" role="status"></p>
     <div id="list"></div>
   </section>
@@ -61,7 +62,6 @@ details p{margin:0 0 18px;font-size:15px}
 <script>
 const MARKET = 'https://api.geckoterminal.com/api/v2/networks/solana';
 const SAFETY = 'https://api.rugcheck.xyz/v1/tokens';
-const NOT_COINS = ['So11111111111111111111111111111111111111112', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'];
 const LABEL = { red: 'Danger', warn: 'Caution', ok: 'Fine', unknown: 'Unknown' };
 const RANK = ['No red flags', 'Risky', 'Not enough data', 'Avoid'];
 const $ = id => document.getElementById(id);
@@ -110,29 +110,35 @@ $('form').onsubmit = async e => {
   button.disabled = false;
 };
 
-async function loadTrending() {
+const isLowCap = ({ attributes: a }) => {
+  const cap = Number(a.market_cap_usd || a.fdv_usd);
+  return cap > 0 && cap < 3e5 && Date.now() - Date.parse(a.pool_created_at) < 864e5;
+};
+
+async function loadList() {
   $('refresh').disabled = true;
-  $('status').textContent = 'Loading trending coins…';
+  $('status').textContent = 'Finding new coins…';
   try {
-    const { data } = await get(`${MARKET}/trending_pools`);
-    const pools = [...new Map(data.map(p => [mintOf(p), p])).values()].filter(p => !NOT_COINS.includes(mintOf(p)));
+    const url = `${MARKET}/trending_pools?duration=5m`;
+    const pages = [await get(url), await get(`${url}&page=2`).catch(() => ({ data: [] }))]; // half a list beats none
+    const pools = [...new Map(pages.flatMap(p => p.data).filter(isLowCap).map(p => [mintOf(p), p])).values()];
     const coins = [];
-    for (const pool of pools) { // one at a time, to stay under RugCheck's rate limit
-      coins.push(await check(pool));
+    while (coins.length < pools.length) { // four at a time, to stay under RugCheck's rate limit
+      coins.push(...await Promise.all(pools.slice(coins.length, coins.length + 4).map(check)));
       coins.sort((a, b) => RANK.indexOf(a.verdict) - RANK.indexOf(b.verdict) || a.reds - b.reds || a.warns - b.warns);
       const open = [...$('list').querySelectorAll('[open]')].map(d => d.dataset.mint);
       $('list').innerHTML = coins.map(c => card(c, open.includes(c.mint))).join('');
       $('status').textContent = `Checked ${coins.length} of ${pools.length}`;
     }
-    const clean = coins.filter(c => c.verdict === 'No red flags').length;
-    $('status').textContent = `${clean} of ${coins.length} had no red flags at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Tap a coin to see why.`;
+    const clean = coins.filter(c => ['No red flags', 'Risky'].includes(c.verdict)).length;
+    $('status').textContent = `${clean} of ${coins.length} had no dangers at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Tap a coin to see why.`;
   } catch (err) {
-    $('status').textContent = `Could not load trending coins. ${err.message}`;
+    $('status').textContent = `Could not load new coins. ${err.message}`;
   }
   $('refresh').disabled = false;
 }
-$('refresh').onclick = loadTrending;
-loadTrending();
+$('refresh').onclick = loadList;
+loadList();
 </script>
 </body>
 </html>
