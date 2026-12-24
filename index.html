@@ -59,7 +59,7 @@ details button{margin-bottom:18px}
   <section>
     <div class="bar"><h2>New low caps, fewest dangers first</h2><button id="refresh" type="button">Refresh</button></div>
     <p class="soft">Under $20K market cap, under a day old, and trading right now. Risky means no obvious trap was found. It does not mean buy.</p>
-    <p class="soft"><strong>Tested Dec 23:</strong> $10 in a Risky coin was typically worth about $2 half an hour later, and 1 of 12 made money. All 13 coins with an unlocked pool were emptied within 65 minutes, even ones that had doubled.</p>
+    <p class="soft"><strong>Tested Dec 23–24:</strong> 33 coins under 20 minutes old passed every other check. $10 in one was typically worth $3.50 half an hour later, and 2 of the 33 made money. Of 29 coins with an unlocked pool, 28 were drained within hours, even some that had doubled. Too few older coins passed to judge them.</p>
     <p class="soft" id="status" role="status"></p>
     <div id="list"></div>
   </section>
@@ -183,7 +183,8 @@ const amount = () => Math.max(1, Number($('amount').value) || 10);
 const gain = n => `<span class="${n < 0 ? 'down' : 'up'}">${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}</span>`;
 
 // A coin that graduates from pump.fun carries on in a new PumpSwap pool.
-function pairFor({ mint, pool }, pairs) {
+function pairFor({ mint, pool }, all) {
+  const pairs = all.filter(p => p.priceUsd > 0); // some new coins are listed with no price
   const own = pairs.find(p => p.pairAddress === pool);
   return (own?.dexId === 'pumpfun' && pairs.find(p => p.baseToken.address === mint && p.dexId === 'pumpswap' && p.liquidity?.usd > 0)) || own;
 }
