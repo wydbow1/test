@@ -29,10 +29,12 @@ assert.equal(verdict({ ...solid, rugged: true }), 'Avoid');
 assert.equal(verdict({ ...solid, risks: [{ name: 'Creator history of rugged tokens', level: 'danger' }] }), 'Avoid');
 assert.equal(verdict({ ...solid, hours: 5, top10: 22 }), 'Risky');
 
-// Being new and small is a caution, not a danger. Fake demand and a finished crash are dangers.
+// Being small and over 20 minutes old is a caution. Any newer, fake demand and a finished crash are dangers.
 const fresh = { mc: 2e4, liq: 9e3, hours: 0.5, top10: 12 };
 const hour = (buyers, sellers) => ({ transactions: { h1: { buys: buyers * 2, sells: sellers * 2, buyers, sellers } } });
 assert.equal(verdict({ ...fresh, ...hour(700, 500) }), 'Risky');
+assert.equal(verdict({ ...fresh, hours: 21 / 60 }), 'Risky');
+assert.equal(verdict({ ...fresh, hours: 19 / 60 }), 'Avoid');
 assert.equal(verdict({ ...fresh, ...hour(1981, 119) }), 'Avoid');
 assert.equal(verdict({ ...fresh, ...hour(30, 0) }), 'Avoid');
 assert.equal(verdict({ ...fresh, price_change_percentage: { m5: '-95.2', h1: '10' } }), 'Avoid');

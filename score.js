@@ -45,6 +45,8 @@ function scoreCoin(pool, report, now = Date.now()) {
   const young = !(age >= 24);
 
   if (age == null) add('unknown', 'Could not read how old it is.');
+  // 20 min comes from the Dec 23 2026 test: all 9 newer coins that passed the other checks lost money within 30 min.
+  else if (age < 1 / 3) add('red', `Only ${ageText(age)} old. Most coins this new crash within half an hour.`);
   else if (age < 1) add('warn', `Only ${ageText(age)} old. These checks can miss things on a coin this new.`);
   else if (age < 24) add('warn', `Only ${ageText(age)} old.`);
   else add('ok', `Has been trading for ${ageText(age)}.`);
